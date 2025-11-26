@@ -16,6 +16,29 @@ void SensorPipeline::start(){
     input_handler_thread_=std::thread(&SensorPipeline::HandleInput , this);
     std::cout<< "SensorPipeline : Started successfully" <<std::endl;
 }
+void SensorPipeline::stop() {
+ //   std::cout<<running_<<std::endl;
+  //  if(!running_) return;
+    running_=false;
+    std::cout<<std::endl;
+    {
+     std::lock_guard<std::mutex> lock(task_mutex_) ;
+        for(auto& task:tasks_) {
+            task->stop();
+        }
+    }
+    if(input_handler_thread_.joinable()) {
+        input_handler_thread_.join();
+    }
+    if(output_monitor_thread_.joinable()) {
+        output_monitor_thread_.join();
+    }
+    {
+        std::lock_guard<std::mutex> lock(task_mutex_) ;
+        tasks_.clear();
+        buffers_.clear();
+    }
+}
 void SensorPipeline::addTask(std::unique_ptr<SensorTaskBase> task) {
     std::lock_guard<std::mutex> lock(task_mutex_) ;
     if(!task) {
@@ -38,14 +61,19 @@ void SensorPipeline::addTask(std::unique_ptr<SensorTaskBase> task) {
     else {
         p_out = &buffers_[buffers_.size()-2];
     }
+    task->start(p_in,p_out);
     tasks_.push_back(std::move(task));
+    
 }
 void SensorPipeline::monitorOutput() {
     std::cout<< "SensorPipeline: Output monitor thread started" <<std::endl;
     while(running_) {
         int value=out_.load();
         if(value!=0) {
-            std::cout<<"=== OUTPUT:" <<value<<" ==="<<std::endl;
+            std::lock_guard<std::mutex> lock(task_mutex_);
+            std::stringstream ss;
+            ss << "=== OUTPUT:" << value << " ==="<<std::endl;
+            std::cout << ss.str();
             out_.store(0);
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -56,11 +84,12 @@ void SensorPipeline::HandleInput() {
     std::string command;
     while(running_) {
         if(!std::getline(std::cin,command)) {
+            std::cout<<"no command!"<<std::endl;
             break;
         }
         if(command == "quit" ||command == "exit") {
             std::cout<< "Exiting...."<<std::endl;
-            stop();
+            running_=false;
             break;
         }
         else if(command == "help") {
@@ -82,7 +111,7 @@ void SensorPipeline::HandleInput() {
             std::cout <<"Unkown command: "<<command <<std::endl;
         }
     }
-    std::cout<<"SensorPipeline: Input handler thread stopped" <<std::endl;
+//    std::cout<<"SensorPipeline: Input handler thread stopped" <<std::endl;
 }
 void SensorPipeline::ShowHelp() {
     std::cout<<"add {key} {type}"<<std::endl;
@@ -90,7 +119,7 @@ void SensorPipeline::ShowHelp() {
     std::cout<<"callback {key} {msg}"<<std::endl;
     std::cout<<"status"<<std::endl;
     std::cout<<"help"<<std::endl;
-    std::cout<<"quilt"<<std::endl;
+    std::cout<<"quit"<<std::endl;
 }
 
 void SensorPipeline::HandleAddCommand(const std::string& command) {
@@ -109,6 +138,9 @@ void SensorPipeline::HandleAddCommand(const std::string& command) {
     }
     else if(type == "gain") {
         task=std::make_unique<TaskGain>(key);
+    }
+     else if(type == "delay") {
+        task=std::make_unique<TaskDelayBuffer>(key);
     }
     else {
         std::cout<<"Unkown task type"<<std::endl;
@@ -133,8 +165,9 @@ void SensorPipeline::ShowStatus() {
     std::cout << "Tasks: " << tasks_.size() << std::endl;
     std::cout << "Buffers: " << buffers_.size() << std::endl;
     if (!tasks_.empty()) {
-        std::cout << "Task list (last → first):" << std::endl;
-        for (int i = tasks_.size() - 1; i >= 0; --i) {
+        std::cout << "Task list (last -> first):" << std::endl;
+        for (int i=tasks_.size()-1;i>=0;i--) {
+            std::cout<<i<<std::endl;
             std::cout << "  [" << i << "] Key: " << tasks_[i]->GetKey() 
                       << ", Running: " << (tasks_[i]->isRunning() ? "Yes" : "No") << std::endl;
         }

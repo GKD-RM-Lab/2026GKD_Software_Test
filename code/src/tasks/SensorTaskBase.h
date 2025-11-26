@@ -3,7 +3,8 @@
 #include <thread>
 #include <iostream>
 #include <string>
-
+#include <mutex>
+#include <sstream>
 class SensorTaskBase {
     protected : 
         int key_;
@@ -38,6 +39,10 @@ class SensorTaskBase {
         }
     protected :
         void LogWrite(const std::string &kind,int val) {
-            std::cout<<"Write "<<kind<<"-"<<key_<<":"<<val<<std::endl;
+            static std::mutex log_mutex;  // 使用静态局部变量
+            std::lock_guard<std::mutex> lock(log_mutex);
+            std::stringstream ss;
+            ss << kind << "-" << GetKey() << ":" << val;
+            std::cout << ss.str() << std::endl;
         }
 };

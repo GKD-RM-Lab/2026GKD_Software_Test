@@ -8,10 +8,20 @@
 
 int main()
 {
-    std::cout<< "============Test============"<<std::endl;
-
+    std::cout << "=============================" << std::endl;
     SensorPipeline pipeline;
-    pipe.start();
-    std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+    pipeline.start();
+    while (pipeline.isRunning()) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        // static auto last_status_time = std::chrono::steady_clock::now();
+        // auto now = std::chrono::steady_clock::now();
+        // if (std::chrono::duration_cast<std::chrono::seconds>(now - last_status_time).count() >= 30) {
+        //     std::cout << "\n[自动状态检查]" << std::endl;
+        //     pipeline.ShowStatus();
+        //     last_status_time = now;
+        // }
+    }    
+    std::this_thread::sleep_for(std::chrono::milliseconds(100)); 
+    std::cout << "程序正常退出" << std::endl;
     return 0;
 }
